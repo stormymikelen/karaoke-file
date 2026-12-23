@@ -39,15 +39,15 @@ async function ligne(){if(!/^[\w-]{22}$/.test(K)){$('cours').textContent='Scanne
  if(!etat)$('cours').textContent='En attente du téléphone principal. Laisse Karaoké ouverte dessus.';suis()}
 async function envLigne(c,o){if(c==='/prend'){mienne=+o.e;try{localStorage.setItem('eq',sujet+'|'+mienne)}catch(e){}montre();return{moi:mienne}}
  if(c==='/etat'){montre();return}
- const iv=crypto.getRandomValues(new Uint8Array(12)),x=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},cle,new TextEncoder().encode(JSON.stringify({a:c.slice(1),e:mienne,...o})))),u=new Uint8Array(12+x.length);u.set(iv);u.set(x,12);
- const r=await fetch(R+sujet+'g',{method:'POST',body:b64(u)});if(r.ok)return{moi:mienne};dit(r.status===429?'Le relais gratuit a atteint sa limite. Réessaie plus tard.':'Le relais ne répond pas. Réessaie.');throw 0}
+ const iv=crypto.getRandomValues(new Uint8Array(12)),x=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},cle,new TextEncoder().encode(JSON.stringify({a:c.slice(1),e:mienne,i:b64(crypto.getRandomValues(new Uint8Array(6))),...o})))),u=new Uint8Array(12+x.length);u.set(iv);u.set(x,12);
+ const r=await fetch(R+sujet+'g/publish?message='+encodeURIComponent(b64(u)),{cache:'no-store'});if(r.ok)return{moi:mienne};dit(r.status===429?'Le relais gratuit a atteint sa limite. Réessaie plus tard.':'Le relais ne répond pas. Réessaie.');throw 0}
 async function env(c,o={}){if(LIGNE)return envLigne(c,o);const r=await fetch(c,{method:'POST',body:new URLSearchParams({k:K,j:J,...o})});if(r.status===403){$('cours').textContent='Cette invitation n’est plus valable. Scanne à nouveau le QR code.';throw 0}const d=await r.json();rend(d);return d}
 function rend(d){const s=JSON.stringify([d,change]);if(s===avant)return;avant=s;moi=d.moi;const E=d.etat.equipes,F=d.etat.file;
  $('h').textContent=moi<0?'Karaoké':E[moi].n;$('h').style.color=moi<0?'':C[moi];$('cours').textContent=d.etat.cours?'Sur scène : '+d.etat.cours:'';
  $('choix').hidden=moi>=0&&!change;$('f').hidden=moi<0;$('ch').hidden=moi<0||change;
  $('eq').replaceChildren(...E.map((e,i)=>{const b=el('button',{textContent:d.libres[i]?e.n:e.n+' (prise)',disabled:!d.libres[i]});b.style.borderLeft='8px solid '+C[i];b.onclick=()=>{change=false;env('/prend',{e:i}).then(r=>{if(r.moi!==i)dit('Cette équipe vient d’être prise.')}).catch(perdu)};return b}));
  $('l').replaceChildren(...(F.length?F.map((x,i)=>{const g=el('div',{className:'l'});if(x.v)g.append(el('img',{src:'https://i.ytimg.com/vi/'+x.v+'/mqdefault.jpg',alt:''}));g.append(el('div',{},(i+1)+'. '+x.t,el('div',{className:'s',textContent:E[x.e]?E[x.e].n:'',style:'color:'+C[x.e]})));if(x.e===moi){const b=el('button',{textContent:'Retirer'});b.onclick=()=>env('/retire',{c:x.k}).then(()=>setTimeout(tour,900)).catch(perdu);g.append(b)}return g}):[el('p',{className:'s',textContent:'Aucune chanson pour l’instant.'})]))}
-const perdu=e=>{if(e!==0)$('cours').textContent='Le téléphone principal ne répond pas. '+(LIGNE?'Vérifie ta connexion Internet.':'Vérifie que tu es sur le même Wi-Fi.');avant=''};
+const perdu=e=>{if(e!==0)$('cours').textContent=''+(LIGNE?'Envoi impossible. Vérifie ta connexion Internet et réessaie.':'Le téléphone principal ne répond pas. Vérifie que tu es sur le même Wi-Fi.');avant=''};
 const tour=()=>env('/etat').catch(perdu);
 $('q').oninput=()=>$('tz').hidden=!idYT($('q').value);$('ch').onclick=()=>{change=true;avant='';tour()};
 $('yt').onclick=()=>{const q=$('q').value.trim();open('https://www.youtube.com/results?search_query='+encodeURIComponent((idYT(q)?'':q)+' karaoké'),'_blank')};
