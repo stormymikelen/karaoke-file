@@ -1,0 +1,57 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';img-src https://i.ytimg.com;connect-src 'self' https://ntfy.sh"><title>File d’attente Karaoké</title>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0 auto;max-width:560px;padding:24px 18px 40px;background:#0d2830;color:#f6ecd4;font:16px/1.4 Roboto,system-ui,sans-serif}
+h1,h2{font-family:"sans-serif-condensed","Roboto Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1.05;margin:0}h1{font-size:38px}h2{font-size:24px;margin:32px 0 10px}
+button{font:inherit;font-weight:600;min-height:48px;border:0;border-radius:10px;padding:0 16px;background:#1f505c;color:inherit}button:disabled{opacity:.45}
+.or{background:#ffd23f;color:#17242a}input{font:inherit;color:inherit;width:100%;min-height:52px;border:2px solid #1f505c;border-radius:10px;background:#0a2027;padding:0 14px;margin:6px 0 10px}
+:focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
+p{margin:8px 0}.s{color:#a9c0bd;font-size:14px}.b{display:flex;flex-wrap:wrap;gap:8px}
+.l{display:flex;gap:12px;align-items:center;border-bottom:1px solid #143a44;padding:10px 0}.l div{flex:1;min-width:0;overflow-wrap:anywhere}.l img{width:80px;height:45px;object-fit:cover;border-radius:6px;background:#143a44}
+#m{min-height:24px;font-weight:600}
+</style></head><body>
+<h1 id="h">Karaoké</h1><p id="cours" class="s"></p>
+<div id="choix" hidden><h2>Ton équipe</h2><div class="b" id="eq"></div></div>
+<form id="f" hidden><h2>Ajouter une chanson</h2><label class="s" for="q">Titre et artiste, ou lien YouTube</label><input id="q" maxlength="300" autocomplete="off">
+<div id="tz" hidden><label class="s" for="t">Titre de la chanson (facultatif)</label><input id="t" maxlength="120" autocomplete="off"></div>
+<div class="b"><button class="or">Ajouter à la file</button><button type="button" id="yt">Chercher sur YouTube</button></div>
+<p class="s">Avec un titre, la vidéo se choisit sur le téléphone principal. Pour la choisir toi-même : dans YouTube, Partager, Copier le lien, puis colle-le ici.</p></form>
+<p id="m" role="status"></p>
+<h2>File d’attente</h2><div id="l"></div>
+<p style="margin-top:28px"><button id="ch" hidden>Changer d’équipe</button></p>
+<script>
+const $=i=>document.getElementById(i),C=['#ffd23f','#ff7a66','#62e2ba','#8fc7ff'],K=location.hash.slice(1);
+const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+let J;try{J=localStorage.getItem('j')}catch(e){}if(!J){J=[...crypto.getRandomValues(new Uint8Array(12))].map(x=>x.toString(16).padStart(2,'0')).join('');try{localStorage.setItem('j',J)}catch(e){}}
+let moi=-1,change=false,avant='',tm;const dit=t=>{$('m').textContent=t;clearTimeout(tm);tm=setTimeout(()=>$('m').textContent='',5000)};
+const idYT=t=>(t.match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})(?![\w-])/)||[])[1]||'';
+// En ligne (https) : messages chiffrés par le relais, la clé est dans l'adresse après le #. Sur le Wi-Fi (http) : le téléphone principal répond directement.
+const LIGNE=location.protocol==='https:',R='https://ntfy.sh/';let cle,sujet,dernier='',etat=null,mienne=-1;
+const b64=u=>btoa(String.fromCharCode(...u)),deb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+async function lis(m){if(m.event!=='message')return;dernier=m.id;try{const u=deb64(m.message);etat=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.slice(0,12)},cle,u.slice(12))));montre()}catch(e){}}
+const montre=()=>{if(etat&&Array.isArray(etat.equipes)&&Array.isArray(etat.file)){if(mienne>=etat.equipes.length)mienne=-1;rend({moi:mienne,libres:etat.equipes.map(()=>true),etat})}};
+function suis(){const es=new EventSource(R+sujet+'h/sse?since='+(dernier||'all'));es.onmessage=e=>lis(JSON.parse(e.data));es.onerror=()=>{es.close();setTimeout(suis,4000)}}
+async function ligne(){if(!/^[\w-]{22}$/.test(K)){$('cours').textContent='Scanne le QR code affiché sur le téléphone principal.';return}
+ const brut=deb64(K.replace(/-/g,'+').replace(/_/g,'/')+'=='),h=new Uint8Array(await crypto.subtle.digest('SHA-256',brut));cle=await crypto.subtle.importKey('raw',brut,'AES-GCM',false,['encrypt','decrypt']);
+ sujet='kf'+[...h.slice(0,14)].map(x=>x.toString(16).padStart(2,'0')).join('');try{const x=(localStorage.getItem('eq')||'').split('|');if(x[0]===sujet)mienne=+x[1]}catch(e){}
+ $('cours').textContent='Connexion au téléphone principal…';
+ try{const t=await(await fetch(R+sujet+'h/json?poll=1&since=latest')).text();for(const l of t.trim().split('\n'))if(l)await lis(JSON.parse(l))}catch(e){}
+ if(!etat)$('cours').textContent='En attente du téléphone principal. Laisse Karaoké ouverte dessus.';suis()}
+async function envLigne(c,o){if(c==='/prend'){mienne=+o.e;try{localStorage.setItem('eq',sujet+'|'+mienne)}catch(e){}montre();return{moi:mienne}}
+ if(c==='/etat'){montre();return}
+ const iv=crypto.getRandomValues(new Uint8Array(12)),x=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},cle,new TextEncoder().encode(JSON.stringify({a:c.slice(1),e:mienne,...o})))),u=new Uint8Array(12+x.length);u.set(iv);u.set(x,12);
+ const r=await fetch(R+sujet+'g',{method:'POST',body:b64(u)});if(r.ok)return{moi:mienne};dit(r.status===429?'Le relais gratuit a atteint sa limite. Réessaie plus tard.':'Le relais ne répond pas. Réessaie.');throw 0}
+async function env(c,o={}){if(LIGNE)return envLigne(c,o);const r=await fetch(c,{method:'POST',body:new URLSearchParams({k:K,j:J,...o})});if(r.status===403){$('cours').textContent='Cette invitation n’est plus valable. Scanne à nouveau le QR code.';throw 0}const d=await r.json();rend(d);return d}
+function rend(d){const s=JSON.stringify([d,change]);if(s===avant)return;avant=s;moi=d.moi;const E=d.etat.equipes,F=d.etat.file;
+ $('h').textContent=moi<0?'Karaoké':E[moi].n;$('h').style.color=moi<0?'':C[moi];$('cours').textContent=d.etat.cours?'Sur scène : '+d.etat.cours:'';
+ $('choix').hidden=moi>=0&&!change;$('f').hidden=moi<0;$('ch').hidden=moi<0||change;
+ $('eq').replaceChildren(...E.map((e,i)=>{const b=el('button',{textContent:d.libres[i]?e.n:e.n+' (prise)',disabled:!d.libres[i]});b.style.borderLeft='8px solid '+C[i];b.onclick=()=>{change=false;env('/prend',{e:i}).then(r=>{if(r.moi!==i)dit('Cette équipe vient d’être prise.')}).catch(perdu)};return b}));
+ $('l').replaceChildren(...(F.length?F.map((x,i)=>{const g=el('div',{className:'l'});if(x.v)g.append(el('img',{src:'https://i.ytimg.com/vi/'+x.v+'/mqdefault.jpg',alt:''}));g.append(el('div',{},(i+1)+'. '+x.t,el('div',{className:'s',textContent:E[x.e]?E[x.e].n:'',style:'color:'+C[x.e]})));if(x.e===moi){const b=el('button',{textContent:'Retirer'});b.onclick=()=>env('/retire',{c:x.k}).then(()=>setTimeout(tour,900)).catch(perdu);g.append(b)}return g}):[el('p',{className:'s',textContent:'Aucune chanson pour l’instant.'})]))}
+const perdu=e=>{if(e!==0)$('cours').textContent='Le téléphone principal ne répond pas. '+(LIGNE?'Vérifie ta connexion Internet.':'Vérifie que tu es sur le même Wi-Fi.');avant=''};
+const tour=()=>env('/etat').catch(perdu);
+$('q').oninput=()=>$('tz').hidden=!idYT($('q').value);$('ch').onclick=()=>{change=true;avant='';tour()};
+$('yt').onclick=()=>{const q=$('q').value.trim();open('https://www.youtube.com/results?search_query='+encodeURIComponent((idYT(q)?'':q)+' karaoké'),'_blank')};
+$('f').onsubmit=e=>{e.preventDefault();const q=$('q').value.trim(),v=idYT(q);if(!q)return;if(!v&&/^https?:/.test(q)){dit('Ce lien n’est pas une vidéo YouTube.');return}
+ env('/ajoute',{v,t:v?$('t').value.trim():q}).then(()=>{$('q').value=$('t').value='';$('tz').hidden=true;dit('Envoyée au téléphone principal.');setTimeout(tour,900)}).catch(perdu)};
+if(LIGNE)ligne().catch(()=>$('cours').textContent='Ce navigateur ne permet pas d’ouvrir l’invitation.');else{tour();setInterval(()=>document.hidden||tour(),2500)}
+</script></body></html>
