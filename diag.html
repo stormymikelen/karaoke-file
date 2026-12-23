@@ -24,5 +24,6 @@ function Mqtt(url,sujets,recu,etat){
 const L=[],aff=()=>document.getElementById('o').textContent=L.join('\n');
 const un=(nom,url)=>new Promise(r=>{const s='kfdiag/'+[...crypto.getRandomValues(new Uint8Array(12))].map(x=>x.toString(16).padStart(2,'0')).join(''),t0=Date.now();let b,f=setTimeout(()=>fin('DELAI DEPASSE'),14000);const fin=m=>{clearTimeout(f);L.push(nom+' : '+m);aff();a.ferme();b&&b.ferme();r()};
  const a=Mqtt(url,[s+'/x'],()=>{},ok=>{if(!ok||b)return;const t1=Date.now()-t0;a.envoie(s,'bidon-é'.repeat(300),true).then(()=>{b=Mqtt(url,[s],(q,m)=>{a.envoie(s,'',true).catch(()=>{}).then(()=>fin('OK connexion '+t1+' ms, message conservé reçu '+(m==='bidon-é'.repeat(300))))},()=>{})}).catch(e=>fin('envoi '+e.message))})});
-(async()=>{await un('hivemq','wss://broker.hivemq.com:8884/mqtt');await un('emqx','wss://broker.emqx.io:8084/mqtt');await un('mosquitto','wss://test.mosquitto.org:8081/mqtt');L.push('FIN');aff()})();
+(async()=>{await new Promise(r=>{let w;try{w=new WebSocket('wss://ws.postman-echo.com/raw')}catch(e){}const f=setTimeout(()=>{L.push('websocket simple : non');r()},9000);w.onopen=()=>{clearTimeout(f);L.push('websocket simple : OK');r()}});aff();
+await un('eclipse 443','wss://mqtt.eclipseprojects.io:443/mqtt');await un('mosquitto 443','wss://test.mosquitto.org:443/mqtt');await un('hivemq','wss://broker.hivemq.com:8884/mqtt');L.push('FIN');aff()})();
 </script>
