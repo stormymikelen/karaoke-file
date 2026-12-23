@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>Diagnostic</title><pre id="o">…</pre><script>
+const T='kfdiag'+[...crypto.getRandomValues(new Uint8Array(8))].map(x=>x.toString(16).padStart(2,'0')).join(''),B='https://ntfy.sh/'+T,L=[];
+const t=async(n,u,o)=>{try{const r=await fetch(u,o);L.push(n+' : '+r.type+' '+r.status+' '+(r.type==='opaque'?'':(await r.text()).slice(0,160)))}catch(e){L.push(n+' : ERREUR '+e.message)}document.getElementById('o').textContent=L.join('\n')};
+(async()=>{await t('lecture',B+'/json?poll=1');await t('POST',B,{method:'POST',body:'a-post'});await t('PUT',B,{method:'PUT',body:'a-put'});await t('GET publish',B+'/publish?message=a-get');await t('GET publish long',B+'/publish?message=p7I3l8Iv8ZCE2a5Po%2B4R6E%2BK29YRuFVT2btGenccQOPJanfb');await t('GET trigger',B+'/trigger?message=a-trigger');await t('JSON','https://ntfy.sh/',{method:'POST',body:JSON.stringify({topic:T,message:'a-json'})});await t('POST opaque',B,{method:'POST',body:'a-opaque',mode:'no-cors'});await t('GET opaque',B+'/publish?message=a-getopaque',{mode:'no-cors'});
+await new Promise(r=>setTimeout(r,1500));await t('reçus',B+'/raw?poll=1');L.push('FIN');document.getElementById('o').textContent=L.join('\n')})();
+</script>
