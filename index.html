@@ -1,4 +1,4 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';img-src https://i.ytimg.com;connect-src 'self' https://ntfy.sh"><title>File d’attente Karaoké</title>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';img-src https://i.ytimg.com;connect-src 'self' wss://broker.emqx.io:8084 wss://broker.hivemq.com:8884 wss://test.mosquitto.org:8081 wss://mqtt.eclipseprojects.io"><title>File d’attente Karaoké</title>
 <style>
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0 auto;max-width:560px;padding:24px 18px 40px;background:#0d2830;color:#f6ecd4;font:16px/1.4 Roboto,system-ui,sans-serif}
@@ -26,32 +26,57 @@ let J;try{J=localStorage.getItem('j')}catch(e){}if(!J){J=[...crypto.getRandomVal
 let moi=-1,change=false,avant='',tm;const dit=t=>{$('m').textContent=t;clearTimeout(tm);tm=setTimeout(()=>$('m').textContent='',5000)};
 const idYT=t=>(t.match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})(?![\w-])/)||[])[1]||'';
 // En ligne (https) : messages chiffrés par le relais, la clé est dans l'adresse après le #. Sur le Wi-Fi (http) : le téléphone principal répond directement.
-const LIGNE=location.protocol==='https:',R='https://ntfy.sh/';let cle,sujet,dernier='',etat=null,mienne=-1;
+const COURTIERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt','wss://mqtt.eclipseprojects.io:443/mqtt'];
+// Mini client MQTT 3.1.1 sur WebSocket : juste ce qu'il faut (connexion, abonnement, envoi confirmé, message conservé).
+function Mqtt(url,sujets,recu,etat){
+ const T=new TextEncoder(),D=new TextDecoder();let ws,vie,fini=false,n=0,pret=false,re,tampon=new Uint8Array(0);const att={};
+ const ch=s=>{const b=typeof s==='string'?T.encode(s):s;return[b.length>>8,b.length&255,...b]};
+ const paquet=(t,c)=>{const l=[];let x=c.length;do{let o=x%128;x=x>>7;if(x)o|=128;l.push(o)}while(x);ws.send(new Uint8Array([t,...l,...c]))};
+ const id=()=>(n=n%65535+1);
+ function lis(p,c){const t=p>>4;
+  if(t===2){if(c[1]!==0){ws.close();return}const i=id();paquet(0x82,[i>>8,i&255,...sujets.flatMap(s=>[...ch(s),1])])}
+  else if(t===9){pret=true;etat(true)}
+  else if(t===4){const i=c[0]<<8|c[1];if(att[i]){att[i][0]();delete att[i]}}
+  else if(t===3){const l=c[0]<<8|c[1],s=D.decode(c.subarray(2,2+l));let q=2+l;if(p>>1&3){paquet(0x40,[c[q],c[q+1]]);q+=2}recu(s,D.decode(c.subarray(q)))}}
+ function ouvre(){if(fini)return;clearTimeout(re);tampon=new Uint8Array(0);const w=ws=new WebSocket(url,'mqtt');w.binaryType='arraybuffer';
+  const garde=setTimeout(()=>w.close(),12000);let mort=false;
+  const tombe=()=>{if(mort)return;mort=true;clearTimeout(garde);clearInterval(vie);pret=false;for(const i in att){att[i][1](new Error('coupé'));delete att[i]}if(!fini){etat(false);re=setTimeout(ouvre,3000)}};
+  w.onopen=()=>{clearTimeout(garde);paquet(0x10,[...ch('MQTT'),4,2,0,40,...ch('kf'+Math.random().toString(36).slice(2,14))]);vie=setInterval(()=>{if(w.readyState===1)paquet(0xC0,[])},25000)};
+  w.onmessage=e=>{const a=new Uint8Array(e.data),b=new Uint8Array(tampon.length+a.length);b.set(tampon);b.set(a,tampon.length);tampon=b;
+   for(;;){let l=0,m=1,k=1,o;do{if(k>=tampon.length)return;o=tampon[k++];l+=(o&127)*m;m*=128}while(o&128&&k<5);if(tampon.length<k+l)return;const p=tampon[0],c=tampon.slice(k,k+l);tampon=tampon.slice(k+l);lis(p,c)}};
+  w.onclose=w.onerror=tombe}
+ ouvre();
+ return{envoie:(s,m,garder)=>new Promise((ok,ko)=>{if(!pret)return ko(new Error('pas connecté'));const i=id();att[i]=[ok,ko];setTimeout(()=>{if(att[i]){delete att[i];ko(new Error('sans réponse'))}},8000);paquet(garder?0x33:0x32,[...ch(s),i>>8,i&255,...T.encode(m)])}),
+  ferme(){fini=true;clearTimeout(re);clearInterval(vie);try{ws.close()}catch(e){}}}
+}
+const LIGNE=location.protocol==='https:';let cle,sujet,lien,etat=null,mienne=-1;const att=new Map();
 const b64=u=>btoa(String.fromCharCode(...u)),deb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
-async function lis(m){if(m.event!=='message')return;dernier=m.id;try{const u=deb64(m.message);etat=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.slice(0,12)},cle,u.slice(12))));montre()}catch(e){}}
-const montre=()=>{if(etat&&Array.isArray(etat.equipes)&&Array.isArray(etat.file)){if(mienne>=etat.equipes.length)mienne=-1;rend({moi:mienne,libres:etat.equipes.map(()=>true),etat})}};
-function suis(){const es=new EventSource(R+sujet+'h/sse?since='+(dernier||'all'));es.onmessage=e=>lis(JSON.parse(e.data));es.onerror=()=>{es.close();setTimeout(suis,4000)}}
-async function ligne(){if(!/^[\w-]{22}$/.test(K)){$('cours').textContent='Scanne le QR code affiché sur le téléphone principal.';return}
- const brut=deb64(K.replace(/-/g,'+').replace(/_/g,'/')+'=='),h=new Uint8Array(await crypto.subtle.digest('SHA-256',brut));cle=await crypto.subtle.importKey('raw',brut,'AES-GCM',false,['encrypt','decrypt']);
- sujet='kf'+[...h.slice(0,14)].map(x=>x.toString(16).padStart(2,'0')).join('');try{const x=(localStorage.getItem('eq')||'').split('|');if(x[0]===sujet)mienne=+x[1]}catch(e){}
+const chiffre=async o=>{const iv=crypto.getRandomValues(new Uint8Array(12)),x=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},cle,new TextEncoder().encode(JSON.stringify(o)))),u=new Uint8Array(12+x.length);u.set(iv);u.set(x,12);return b64(u)};
+async function lis(t){if(!t){$('cours').textContent='La soirée est terminée, ou le code a changé.';return}
+ try{const u=deb64(t),e=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.slice(0,12)},cle,u.slice(12))));if(!Array.isArray(e.equipes)||!Array.isArray(e.file))return;etat=e;for(const i of e.r||[])if(att.has(i)){att.get(i)();att.delete(i)}montre()}catch(e){}}
+const montre=()=>{if(etat){if(mienne>=etat.equipes.length)mienne=-1;rend({moi:mienne,libres:etat.equipes.map(()=>true),etat})}};
+async function ligne(){if(!/^[0-3][\w-]{22}$/.test(K)){$('cours').textContent='Scanne le QR code affiché sur le téléphone principal.';return}
+ const brut=deb64(K.slice(1).replace(/-/g,'+').replace(/_/g,'/')+'=='),h=new Uint8Array(await crypto.subtle.digest('SHA-256',brut));cle=await crypto.subtle.importKey('raw',brut,'AES-GCM',false,['encrypt','decrypt']);
+ sujet='kfile/'+[...h.slice(0,14)].map(x=>x.toString(16).padStart(2,'0')).join('');try{const x=(localStorage.getItem('eq')||'').split('|');if(x[0]===sujet)mienne=+x[1]}catch(e){}
  $('cours').textContent='Connexion au téléphone principal…';
- try{const t=await(await fetch(R+sujet+'h/json?poll=1&since=latest')).text();for(const l of t.trim().split('\n'))if(l)await lis(JSON.parse(l))}catch(e){}
- if(!etat)$('cours').textContent='En attente du téléphone principal. Laisse Karaoké ouverte dessus.';suis()}
+ lien=Mqtt(COURTIERS[+K[0]],[sujet+'/h'],(q,t)=>lis(t),ok=>{if(!ok)$('cours').textContent='Connexion en cours… Vérifie ta connexion Internet.';else{avant='';montre();if(!etat)$('cours').textContent='En attente du téléphone principal. Laisse Karaoké ouverte dessus.'}})}
+// renvoie la demande jusqu'à ce que le téléphone principal confirme l'avoir reçue
 async function envLigne(c,o){if(c==='/prend'){mienne=+o.e;try{localStorage.setItem('eq',sujet+'|'+mienne)}catch(e){}montre();return{moi:mienne}}
  if(c==='/etat'){montre();return}
- const iv=crypto.getRandomValues(new Uint8Array(12)),x=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},cle,new TextEncoder().encode(JSON.stringify({a:c.slice(1),e:mienne,i:b64(crypto.getRandomValues(new Uint8Array(6))),...o})))),u=new Uint8Array(12+x.length);u.set(iv);u.set(x,12);
- const r=await fetch(R+sujet+'g/publish?message='+encodeURIComponent(b64(u)),{cache:'no-store'});if(r.ok)return{moi:mienne};dit(r.status===429?'Le relais gratuit a atteint sa limite. Réessaie plus tard.':'Le relais ne répond pas. Réessaie.');throw 0}
+ const i=b64(crypto.getRandomValues(new Uint8Array(9))),m=await chiffre({a:c.slice(1),e:mienne,i,...o});let recu=false;const vu=new Promise(ok=>att.set(i,()=>{recu=true;ok()}));
+ for(let n=0;n<5&&!recu;n++){lien.envoie(sujet+'/g',m,false).catch(()=>{});await Promise.race([vu,new Promise(r=>setTimeout(r,5000))])}
+ att.delete(i);if(recu)return{moi:mienne};dit('Le téléphone principal ne répond pas. Vérifie que Karaoké y est ouverte.');throw 0}
 async function env(c,o={}){if(LIGNE)return envLigne(c,o);const r=await fetch(c,{method:'POST',body:new URLSearchParams({k:K,j:J,...o})});if(r.status===403){$('cours').textContent='Cette invitation n’est plus valable. Scanne à nouveau le QR code.';throw 0}const d=await r.json();rend(d);return d}
 function rend(d){const s=JSON.stringify([d,change]);if(s===avant)return;avant=s;moi=d.moi;const E=d.etat.equipes,F=d.etat.file;
- $('h').textContent=moi<0?'Karaoké':E[moi].n;$('h').style.color=moi<0?'':C[moi];$('cours').textContent=d.etat.cours?'Sur scène : '+d.etat.cours:'';
+ $('h').textContent=moi<0?'Karaoké':E[moi].n;$('h').style.color=moi<0?'':C[moi];$('cours').textContent=(d.etat.cours?'Sur scène : '+d.etat.cours+'. ':'')+(moi>=0&&d.etat.suite===moi&&!F.some(x=>x.e===moi)?'À vous de choisir la prochaine chanson !':'');
  $('choix').hidden=moi>=0&&!change;$('f').hidden=moi<0;$('ch').hidden=moi<0||change;
  $('eq').replaceChildren(...E.map((e,i)=>{const b=el('button',{textContent:d.libres[i]?e.n:e.n+' (prise)',disabled:!d.libres[i]});b.style.borderLeft='8px solid '+C[i];b.onclick=()=>{change=false;env('/prend',{e:i}).then(r=>{if(r.moi!==i)dit('Cette équipe vient d’être prise.')}).catch(perdu)};return b}));
  $('l').replaceChildren(...(F.length?F.map((x,i)=>{const g=el('div',{className:'l'});if(x.v)g.append(el('img',{src:'https://i.ytimg.com/vi/'+x.v+'/mqdefault.jpg',alt:''}));g.append(el('div',{},(i+1)+'. '+x.t,el('div',{className:'s',textContent:E[x.e]?E[x.e].n:'',style:'color:'+C[x.e]})));if(x.e===moi){const b=el('button',{textContent:'Retirer'});b.onclick=()=>env('/retire',{c:x.k}).then(()=>setTimeout(tour,900)).catch(perdu);g.append(b)}return g}):[el('p',{className:'s',textContent:'Aucune chanson pour l’instant.'})]))}
-const perdu=async e=>{if(e===0)return;let d='';if(LIGNE){d=' ['+(e&&e.message||e);try{d+=', relais '+(await fetch(R+'v1/health')).status}catch(x){d+=', relais injoignable'}d+=']'}$('cours').textContent=''+(LIGNE?'Envoi impossible. Vérifie ta connexion Internet et réessaie.':'Le téléphone principal ne répond pas. Vérifie que tu es sur le même Wi-Fi.')+d;avant=''};
+const perdu=e=>{if(e===0)return;$('cours').textContent=LIGNE?'Envoi impossible. Vérifie ta connexion Internet.':'Le téléphone principal ne répond pas. Vérifie que tu es sur le même Wi-Fi.';avant=''};
 const tour=()=>env('/etat').catch(perdu);
 $('q').oninput=()=>$('tz').hidden=!idYT($('q').value);$('ch').onclick=()=>{change=true;avant='';tour()};
 $('yt').onclick=()=>{const q=$('q').value.trim();open('https://www.youtube.com/results?search_query='+encodeURIComponent((idYT(q)?'':q)+' karaoké'),'_blank')};
 $('f').onsubmit=e=>{e.preventDefault();const q=$('q').value.trim(),v=idYT(q);if(!q)return;if(!v&&/^https?:/.test(q)){dit('Ce lien n’est pas une vidéo YouTube.');return}
- env('/ajoute',{v,t:v?$('t').value.trim():q}).then(()=>{$('q').value=$('t').value='';$('tz').hidden=true;dit('Envoyée au téléphone principal.');setTimeout(tour,900)}).catch(perdu)};
+ dit('Envoi…');env('/ajoute',{v,t:v?$('t').value.trim():q}).then(()=>{$('q').value=$('t').value='';$('tz').hidden=true;dit('Ajoutée à la file.');setTimeout(tour,900)}).catch(perdu)};
 if(LIGNE)ligne().catch(()=>$('cours').textContent='Ce navigateur ne permet pas d’ouvrir l’invitation.');else{tour();setInterval(()=>document.hidden||tour(),2500)}
 </script></body></html>
